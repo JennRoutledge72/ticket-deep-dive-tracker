@@ -78,10 +78,47 @@
       font-weight: 500;
     }
 
+    .sync-badge {
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-weight: 600;
+    }
+
+    .sync-badge.online { background: #e4f3ed; color: #005c45; }
+    .sync-badge.offline { background: #fff3e0; color: #8a6200; }
+
     main {
       max-width: 1200px;
       margin: 0 auto;
       padding: 28px 32px;
+    }
+
+    .setup-banner {
+      background: #fff8e1;
+      border: 1px solid #ffe082;
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow);
+    }
+
+    .setup-banner h3 { font-size: 15px; margin-bottom: 10px; color: #8a6200; }
+
+    .setup-banner ol {
+      padding-left: 20px;
+      font-size: 13px;
+      color: var(--text);
+      line-height: 1.8;
+    }
+
+    .setup-banner a { color: var(--accent); font-weight: 600; }
+
+    .setup-banner code {
+      background: rgba(0,0,0,0.06);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 12px;
     }
 
     .form-section {
@@ -523,6 +560,7 @@
 <header>
   <h1><span>T</span> Ticket Deep Dive Tracker</h1>
   <div class="header-actions">
+    <span class="sync-badge" id="syncBadge"></span>
     <span class="entry-count" id="entryCount">0 entries</span>
     <span class="avg-score" id="avgScore" style="display:none;">Avg Score: <strong id="avgScoreVal">—</strong>/10</span>
     <button class="btn btn-secondary" onclick="exportCSV()">Export CSV</button>
@@ -531,6 +569,18 @@
 </header>
 
 <main>
+  <div class="setup-banner" id="setupBanner" style="display:none;">
+    <h3>Firebase Setup Required for Shared Storage</h3>
+    <ol>
+      <li>Go to <a href="https://console.firebase.google.com/" target="_blank">console.firebase.google.com</a> and click <strong>Create a project</strong></li>
+      <li>Name it (e.g. "ticket-tracker"), disable Google Analytics (optional), click <strong>Create project</strong></li>
+      <li>In the project dashboard, click the <strong>Web</strong> icon (&lt;/&gt;) to add a web app. Name it anything, click <strong>Register app</strong></li>
+      <li>Copy your <code>firebaseConfig</code> object from the code snippet shown</li>
+      <li>In the left sidebar, click <strong>Build > Firestore Database</strong>, then <strong>Create database</strong>. Choose <strong>Start in test mode</strong>, pick a region, and click <strong>Enable</strong></li>
+      <li>Paste your config into the <code>FIREBASE_CONFIG</code> section at the top of <code>index.html</code> and re-deploy</li>
+    </ol>
+  </div>
+
   <section class="form-section">
     <h2 id="formTitle">New Entry</h2>
     <form id="ticketForm" onsubmit="handleSubmit(event)">
@@ -631,15 +681,120 @@
 
 <div class="toast" id="toast"></div>
 
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
 <script>
-  let entries = JSON.parse(localStorage.getItem('ticketEntries') || '[]');
+  // ============================================================
+  // FIREBASE CONFIG — Paste your Firebase config here
+  // ============================================================
+  const FIREBASE_CONFIG = {
+    // apiKey: "YOUR_API_KEY",
+    // authDomain: "YOUR_PROJECT.firebaseapp.com",
+    // projectId: "YOUR_PROJECT_ID",
+    // storageBucket: "YOUR_PROJECT.appspot.com",
+    // messagingSenderId: "YOUR_SENDER_ID",
+    // appId: "YOUR_APP_ID"
+  };
+  // ============================================================
+
+  let entries = [];
   let editingId = null;
   let currentSort = { field: 'date', asc: false };
   let activeTopicFilter = null;
+  let db = null;
+  let useFirebase = false;
 
-  function save() {
+  function initFirebase() {
+    const hasConfig = FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId;
+    if (!hasConfig) {
+      document.getElementById('setupBanner').style.display = 'block';
+      setSyncBadge('offline', 'Local Only');
+      entries = JSON.parse(localStorage.getItem('ticketEntries') || '[]');
+      refreshAll();
+      return;
+    }
+
+    try {
+      firebase.initializeApp(FIREBASE_CONFIG);
+      db = firebase.firestore();
+      useFirebase = true;
+      document.getElementById('setupBanner').style.display = 'none';
+      setSyncBadge('online', 'Synced');
+
+      db.collection('entries').orderBy('date', 'desc').onSnapshot(snapshot => {
+        entries = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        localStorage.setItem('ticketEntries', JSON.stringify(entries));
+        refreshAll();
+      }, err => {
+        console.error('Firestore listener error:', err);
+        setSyncBadge('offline', 'Sync Error');
+        entries = JSON.parse(localStorage.getItem('ticketEntries') || '[]');
+        refreshAll();
+      });
+    } catch (err) {
+      console.error('Firebase init error:', err);
+      setSyncBadge('offline', 'Local Only');
+      entries = JSON.parse(localStorage.getItem('ticketEntries') || '[]');
+      refreshAll();
+    }
+  }
+
+  function setSyncBadge(status, label) {
+    const badge = document.getElementById('syncBadge');
+    badge.className = `sync-badge ${status}`;
+    badge.textContent = label;
+  }
+
+  function refreshAll() {
+    renderTable();
+    renderTrends();
+    updateTopicSuggestions();
+    updateAvgScore();
+    updateCount();
+  }
+
+  async function saveEntry(data) {
+    if (useFirebase) {
+      try {
+        await db.collection('entries').doc(data.id).set(data);
+      } catch (err) {
+        console.error('Firestore write error:', err);
+        showToast('Sync failed — saved locally');
+      }
+    }
     localStorage.setItem('ticketEntries', JSON.stringify(entries));
     updateCount();
+  }
+
+  async function removeEntry(id) {
+    if (useFirebase) {
+      try {
+        await db.collection('entries').doc(id).delete();
+      } catch (err) {
+        console.error('Firestore delete error:', err);
+        showToast('Sync failed — deleted locally');
+      }
+    }
+    entries = entries.filter(x => x.id !== id);
+    localStorage.setItem('ticketEntries', JSON.stringify(entries));
+  }
+
+  async function clearAllEntries() {
+    if (useFirebase) {
+      try {
+        const batch = db.batch();
+        const snapshot = await db.collection('entries').get();
+        snapshot.docs.forEach(doc => batch.delete(doc.ref));
+        await batch.commit();
+      } catch (err) {
+        console.error('Firestore batch delete error:', err);
+        showToast('Sync failed — cleared locally');
+      }
+    }
+    entries = [];
+    localStorage.setItem('ticketEntries', JSON.stringify(entries));
   }
 
   function updateCount() {
@@ -654,7 +809,7 @@
     setTimeout(() => t.classList.remove('show'), 2500);
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     const data = {
       id: editingId || Date.now().toString(),
@@ -682,11 +837,8 @@
       showToast('Entry added');
     }
 
-    save();
-    renderTable();
-    renderTrends();
-    updateTopicSuggestions();
-    updateAvgScore();
+    await saveEntry(data);
+    refreshAll();
     e.target.reset();
     resetScore();
   }
@@ -718,27 +870,19 @@
     document.getElementById('cancelEdit').style.display = 'none';
   }
 
-  function deleteEntry(id) {
+  async function deleteEntry(id) {
     if (!confirm('Delete this entry?')) return;
-    entries = entries.filter(x => x.id !== id);
-    save();
-    renderTable();
-    renderTrends();
-    updateTopicSuggestions();
-    updateAvgScore();
+    await removeEntry(id);
+    refreshAll();
     showToast('Entry deleted');
   }
 
-  function confirmClearAll() {
+  async function confirmClearAll() {
     if (entries.length === 0) return;
     if (!confirm(`Delete all ${entries.length} entries? This cannot be undone.`)) return;
-    entries = [];
+    await clearAllEntries();
     activeTopicFilter = null;
-    save();
-    renderTable();
-    renderTrends();
-    updateTopicSuggestions();
-    updateAvgScore();
+    refreshAll();
     showToast('All entries cleared');
   }
 
@@ -754,7 +898,7 @@
 
   function getFiltered() {
     const q = document.getElementById('searchInput').value.toLowerCase();
-    let filtered = entries;
+    let filtered = [...entries];
     if (activeTopicFilter) {
       filtered = filtered.filter(e => (e.topic || '').toLowerCase() === activeTopicFilter.toLowerCase());
     }
@@ -791,7 +935,7 @@
 
     document.querySelectorAll('.sort-arrow').forEach(el => el.textContent = '');
     const arrow = document.getElementById(`sort-${currentSort.field}`);
-    if (arrow) arrow.textContent = currentSort.asc ? '▲' : '▼';
+    if (arrow) arrow.textContent = currentSort.asc ? '\u25B2' : '\u25BC';
 
     const filterLabel = document.getElementById('activeFilter');
     const clearBtn = document.getElementById('clearFilterBtn');
@@ -808,7 +952,7 @@
       tbody.innerHTML = `
         <tr><td colspan="10">
           <div class="empty-state">
-            <div class="empty-icon">📋</div>
+            <div class="empty-icon">\uD83D\uDCCB</div>
             <p>${entries.length === 0 ? 'No entries yet. Add your first ticket review above.' : 'No entries match your search.'}</p>
           </div>
         </td></tr>`;
@@ -818,7 +962,7 @@
     tbody.innerHTML = filtered.map(e => {
       const s = Number(e.score) || 0;
       const scoreClass = s <= 3 ? 'score-low' : s <= 7 ? 'score-mid' : 'score-high';
-      const scoreBadge = s ? `<span class="score-badge ${scoreClass}">${s}</span>` : '<span style="color:var(--text-secondary)">—</span>';
+      const scoreBadge = s ? `<span class="score-badge ${scoreClass}">${s}</span>` : '<span style="color:var(--text-secondary)">\u2014</span>';
       return `
       <tr>
         <td class="date-col">${new Date(e.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
@@ -919,7 +1063,7 @@
       btn.classList.toggle('selected', parseInt(btn.dataset.val) === val);
     });
     const labels = { 1: 'Needs significant improvement', 2: 'Poor', 3: 'Below expectations', 4: 'Needs work', 5: 'Average', 6: 'Satisfactory', 7: 'Good', 8: 'Very good', 9: 'Excellent', 10: 'Outstanding' };
-    document.getElementById('scoreLabel').textContent = `${val}/10 — ${labels[val]}`;
+    document.getElementById('scoreLabel').textContent = `${val}/10 \u2014 ${labels[val]}`;
   }
 
   function resetScore() {
@@ -941,11 +1085,7 @@
     el.style.display = 'inline';
   }
 
-  renderTable();
-  renderTrends();
-  updateTopicSuggestions();
-  updateAvgScore();
-  updateCount();
+  initFirebase();
 </script>
 
 </body>
