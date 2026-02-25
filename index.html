@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ticket Deep Dive Tracker</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #f6f6f7;
+      --surface: #ffffff;
+      --border: #e1e3e5;
+      --text: #202223;
+      --text-secondary: #6d7175;
+      --accent: #008060;
+      --accent-hover: #006e52;
+      --danger: #d72c0d;
+      --danger-hover: #bc2200;
+      --radius: 10px;
+      --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
+      --shadow-lg: 0 4px 16px rgba(0,0,0,0.1);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 20px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: var(--shadow);
+    }
+
+    header h1 {
+      font-size: 20px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    header h1 span {
+      background: var(--accent);
+      color: white;
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .entry-count {
+      font-size: 13px;
+      color: var(--text-secondary);
+      background: var(--bg);
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-weight: 500;
+    }
+
+    main {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 28px 32px;
+    }
+
+    .form-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow);
+    }
+
+    .form-section h2 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 20px;
+      color: var(--text);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .form-group.full-width {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    input, textarea, select {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: inherit;
+      color: var(--text);
+      background: var(--surface);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(0, 128, 96, 0.15);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 80px;
+    }
+
+    .btn {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+      font-family: inherit;
+    }
+
+    .btn:active { transform: scale(0.98); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-secondary {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover { background: #ebeced; }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid var(--danger);
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+
+    .btn-danger:hover { background: #fef2f0; }
+
+    .btn-edit {
+      background: transparent;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 6px 12px;
+      font-size: 12px;
+    }
+
+    .btn-edit:hover { background: #f0faf7; }
+
+    .form-actions {
+      margin-top: 20px;
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+    }
+
+    .table-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .table-header {
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .table-header h2 {
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .search-box {
+      position: relative;
+    }
+
+    .search-box input {
+      padding-left: 34px;
+      width: 260px;
+    }
+
+    .search-box::before {
+      content: "\1F50D";
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 13px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    thead th {
+      background: var(--bg);
+      padding: 12px 16px;
+      text-align: left;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    thead th:hover { color: var(--text); }
+    thead th .sort-arrow { margin-left: 4px; font-size: 10px; }
+
+    tbody tr {
+      border-bottom: 1px solid var(--border);
+      transition: background 0.1s;
+    }
+
+    tbody tr:hover { background: #f9fafb; }
+    tbody tr:last-child { border-bottom: none; }
+
+    td {
+      padding: 14px 16px;
+      vertical-align: top;
+    }
+
+    td.ticket-id {
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    td.feedback-col {
+      max-width: 320px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    td.actions-col {
+      white-space: nowrap;
+      display: flex;
+      gap: 6px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-secondary);
+    }
+
+    .empty-state p {
+      font-size: 15px;
+      margin-top: 8px;
+    }
+
+    .empty-state .empty-icon {
+      font-size: 40px;
+      margin-bottom: 8px;
+      opacity: 0.4;
+    }
+
+    .date-col {
+      white-space: nowrap;
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #1a1a1a;
+      color: white;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      box-shadow: var(--shadow-lg);
+      transform: translateY(80px);
+      opacity: 0;
+      transition: all 0.3s ease;
+      z-index: 200;
+    }
+
+    .toast.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .trends-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 28px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow);
+    }
+
+    .trends-section h2 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+
+    .trends-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .trend-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .trend-chip:hover {
+      border-color: var(--accent);
+      background: #f0faf7;
+    }
+
+    .trend-chip.active {
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+
+    .trend-chip .chip-count {
+      background: rgba(0,0,0,0.08);
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .trend-chip.active .chip-count {
+      background: rgba(255,255,255,0.25);
+    }
+
+    .trends-empty {
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+
+    .topic-tag {
+      display: inline-block;
+      background: #e4f3ed;
+      color: #005c45;
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .filter-bar .clear-filter {
+      font-size: 12px;
+      color: var(--danger);
+      cursor: pointer;
+      font-weight: 500;
+      border: none;
+      background: none;
+      padding: 4px 8px;
+    }
+
+    .filter-bar .clear-filter:hover { text-decoration: underline; }
+
+    .score-selector {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+
+    .score-btn {
+      width: 36px;
+      height: 36px;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: inherit;
+    }
+
+    .score-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: #f0faf7;
+    }
+
+    .score-btn.selected {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: white;
+    }
+
+    .score-btn.selected.score-low { background: #d72c0d; border-color: #d72c0d; }
+    .score-btn.selected.score-mid { background: #b98900; border-color: #b98900; }
+    .score-btn.selected.score-high { background: var(--accent); border-color: var(--accent); }
+
+    .score-label {
+      margin-left: 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .score-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 24px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: white;
+    }
+
+    .score-badge.score-low { background: #d72c0d; }
+    .score-badge.score-mid { background: #b98900; }
+    .score-badge.score-high { background: var(--accent); }
+
+    .avg-score {
+      font-size: 13px;
+      color: var(--text-secondary);
+      background: var(--bg);
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-weight: 500;
+    }
+
+    .avg-score strong {
+      font-weight: 700;
+    }
+
+    @media (max-width: 768px) {
+      header { padding: 16px 20px; }
+      main { padding: 20px 16px; }
+      .form-section { padding: 20px; }
+      .form-grid { grid-template-columns: 1fr; }
+      .search-box input { width: 180px; }
+      .header-actions { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1><span>T</span> Ticket Deep Dive Tracker</h1>
+  <div class="header-actions">
+    <span class="entry-count" id="entryCount">0 entries</span>
+    <span class="avg-score" id="avgScore" style="display:none;">Avg Score: <strong id="avgScoreVal">—</strong>/10</span>
+    <button class="btn btn-secondary" onclick="exportCSV()">Export CSV</button>
+    <button class="btn btn-danger" onclick="confirmClearAll()" style="padding:10px 20px;font-size:14px;">Clear All</button>
+  </div>
+</header>
+
+<main>
+  <section class="form-section">
+    <h2 id="formTitle">New Entry</h2>
+    <form id="ticketForm" onsubmit="handleSubmit(event)">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="ticket">Zendesk Ticket #</label>
+          <input type="text" id="ticket" placeholder="e.g. 123456" required>
+        </div>
+        <div class="form-group">
+          <label for="advisor">Advisor Name</label>
+          <input type="text" id="advisor" placeholder="e.g. Jane Smith" required>
+        </div>
+        <div class="form-group">
+          <label for="company">Company</label>
+          <input type="text" id="company" placeholder="e.g. Acme Store">
+        </div>
+        <div class="form-group">
+          <label for="location">Location</label>
+          <input type="text" id="location" placeholder="e.g. Toronto, CA">
+        </div>
+        <div class="form-group">
+          <label for="topic">Topic</label>
+          <input type="text" id="topic" list="topicSuggestions" placeholder="e.g. Payments, Shipping" required>
+          <datalist id="topicSuggestions"></datalist>
+        </div>
+        <div class="form-group full-width">
+          <label>Score</label>
+          <div class="score-selector" id="scoreSelector">
+            <button type="button" class="score-btn score-low" data-val="1" onclick="setScore(1)">1</button>
+            <button type="button" class="score-btn score-low" data-val="2" onclick="setScore(2)">2</button>
+            <button type="button" class="score-btn score-low" data-val="3" onclick="setScore(3)">3</button>
+            <button type="button" class="score-btn score-mid" data-val="4" onclick="setScore(4)">4</button>
+            <button type="button" class="score-btn score-mid" data-val="5" onclick="setScore(5)">5</button>
+            <button type="button" class="score-btn score-mid" data-val="6" onclick="setScore(6)">6</button>
+            <button type="button" class="score-btn score-mid" data-val="7" onclick="setScore(7)">7</button>
+            <button type="button" class="score-btn score-high" data-val="8" onclick="setScore(8)">8</button>
+            <button type="button" class="score-btn score-high" data-val="9" onclick="setScore(9)">9</button>
+            <button type="button" class="score-btn score-high" data-val="10" onclick="setScore(10)">10</button>
+            <span class="score-label" id="scoreLabel">Select a score</span>
+          </div>
+          <input type="hidden" id="score" value="">
+        </div>
+        <div class="form-group full-width">
+          <label for="inquiry">Inquiry</label>
+          <input type="text" id="inquiry" placeholder="Brief summary of the merchant's issue" required>
+        </div>
+        <div class="form-group full-width">
+          <label for="feedback">Feedback</label>
+          <textarea id="feedback" placeholder="Your observations, coaching notes, and feedback..." required></textarea>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-secondary" id="cancelEdit" onclick="cancelEdit()" style="display:none;">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="submitBtn">Add Entry</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="trends-section" id="trendsSection">
+    <h2>Trending Topics</h2>
+    <div class="trends-grid" id="trendsGrid">
+      <span class="trends-empty">Topics will appear here as you add entries.</span>
+    </div>
+  </section>
+
+  <section class="table-section">
+    <div class="table-header">
+      <div class="filter-bar">
+        <h2>Review Log</h2>
+        <span id="activeFilter" style="display:none;"></span>
+        <button class="clear-filter" id="clearFilterBtn" onclick="clearTopicFilter()" style="display:none;">Clear filter</button>
+      </div>
+      <div class="search-box">
+        <input type="text" id="searchInput" placeholder="Search entries..." oninput="renderTable()">
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortBy('date')">Date <span class="sort-arrow" id="sort-date"></span></th>
+            <th onclick="sortBy('ticket')">Ticket # <span class="sort-arrow" id="sort-ticket"></span></th>
+            <th onclick="sortBy('advisor')">Advisor <span class="sort-arrow" id="sort-advisor"></span></th>
+            <th onclick="sortBy('company')">Company <span class="sort-arrow" id="sort-company"></span></th>
+            <th onclick="sortBy('location')">Location <span class="sort-arrow" id="sort-location"></span></th>
+            <th onclick="sortBy('topic')">Topic <span class="sort-arrow" id="sort-topic"></span></th>
+            <th onclick="sortBy('score')">Score <span class="sort-arrow" id="sort-score"></span></th>
+            <th onclick="sortBy('inquiry')">Inquiry <span class="sort-arrow" id="sort-inquiry"></span></th>
+            <th>Feedback</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  let entries = JSON.parse(localStorage.getItem('ticketEntries') || '[]');
+  let editingId = null;
+  let currentSort = { field: 'date', asc: false };
+  let activeTopicFilter = null;
+
+  function save() {
+    localStorage.setItem('ticketEntries', JSON.stringify(entries));
+    updateCount();
+  }
+
+  function updateCount() {
+    const n = entries.length;
+    document.getElementById('entryCount').textContent = `${n} entr${n === 1 ? 'y' : 'ies'}`;
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const data = {
+      id: editingId || Date.now().toString(),
+      date: editingId ? entries.find(x => x.id === editingId)?.date || new Date().toISOString() : new Date().toISOString(),
+      ticket: document.getElementById('ticket').value.trim(),
+      advisor: document.getElementById('advisor').value.trim(),
+      company: document.getElementById('company').value.trim(),
+      location: document.getElementById('location').value.trim(),
+      topic: document.getElementById('topic').value.trim(),
+      score: parseInt(document.getElementById('score').value) || 0,
+      inquiry: document.getElementById('inquiry').value.trim(),
+      feedback: document.getElementById('feedback').value.trim(),
+    };
+
+    if (editingId) {
+      const idx = entries.findIndex(x => x.id === editingId);
+      if (idx !== -1) entries[idx] = data;
+      editingId = null;
+      document.getElementById('formTitle').textContent = 'New Entry';
+      document.getElementById('submitBtn').textContent = 'Add Entry';
+      document.getElementById('cancelEdit').style.display = 'none';
+      showToast('Entry updated');
+    } else {
+      entries.unshift(data);
+      showToast('Entry added');
+    }
+
+    save();
+    renderTable();
+    renderTrends();
+    updateTopicSuggestions();
+    updateAvgScore();
+    e.target.reset();
+    resetScore();
+  }
+
+  function editEntry(id) {
+    const entry = entries.find(x => x.id === id);
+    if (!entry) return;
+    editingId = id;
+    document.getElementById('ticket').value = entry.ticket;
+    document.getElementById('advisor').value = entry.advisor;
+    document.getElementById('company').value = entry.company;
+    document.getElementById('location').value = entry.location;
+    document.getElementById('topic').value = entry.topic || '';
+    if (entry.score) { setScore(entry.score); } else { resetScore(); }
+    document.getElementById('inquiry').value = entry.inquiry;
+    document.getElementById('feedback').value = entry.feedback;
+    document.getElementById('formTitle').textContent = 'Edit Entry';
+    document.getElementById('submitBtn').textContent = 'Update Entry';
+    document.getElementById('cancelEdit').style.display = 'inline-block';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function cancelEdit() {
+    editingId = null;
+    document.getElementById('ticketForm').reset();
+    resetScore();
+    document.getElementById('formTitle').textContent = 'New Entry';
+    document.getElementById('submitBtn').textContent = 'Add Entry';
+    document.getElementById('cancelEdit').style.display = 'none';
+  }
+
+  function deleteEntry(id) {
+    if (!confirm('Delete this entry?')) return;
+    entries = entries.filter(x => x.id !== id);
+    save();
+    renderTable();
+    renderTrends();
+    updateTopicSuggestions();
+    updateAvgScore();
+    showToast('Entry deleted');
+  }
+
+  function confirmClearAll() {
+    if (entries.length === 0) return;
+    if (!confirm(`Delete all ${entries.length} entries? This cannot be undone.`)) return;
+    entries = [];
+    activeTopicFilter = null;
+    save();
+    renderTable();
+    renderTrends();
+    updateTopicSuggestions();
+    updateAvgScore();
+    showToast('All entries cleared');
+  }
+
+  function sortBy(field) {
+    if (currentSort.field === field) {
+      currentSort.asc = !currentSort.asc;
+    } else {
+      currentSort.field = field;
+      currentSort.asc = true;
+    }
+    renderTable();
+  }
+
+  function getFiltered() {
+    const q = document.getElementById('searchInput').value.toLowerCase();
+    let filtered = entries;
+    if (activeTopicFilter) {
+      filtered = filtered.filter(e => (e.topic || '').toLowerCase() === activeTopicFilter.toLowerCase());
+    }
+    if (q) {
+      filtered = filtered.filter(e =>
+        Object.values(e).some(v => String(v).toLowerCase().includes(q))
+      );
+    }
+    const { field, asc } = currentSort;
+    filtered.sort((a, b) => {
+      if (field === 'score') {
+        const va = Number(a.score) || 0;
+        const vb = Number(b.score) || 0;
+        return asc ? va - vb : vb - va;
+      }
+      const va = String(a[field] || '').toLowerCase();
+      const vb = String(b[field] || '').toLowerCase();
+      if (va < vb) return asc ? -1 : 1;
+      if (va > vb) return asc ? 1 : -1;
+      return 0;
+    });
+    return filtered;
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  function renderTable() {
+    const filtered = getFiltered();
+    const tbody = document.getElementById('tableBody');
+
+    document.querySelectorAll('.sort-arrow').forEach(el => el.textContent = '');
+    const arrow = document.getElementById(`sort-${currentSort.field}`);
+    if (arrow) arrow.textContent = currentSort.asc ? '▲' : '▼';
+
+    const filterLabel = document.getElementById('activeFilter');
+    const clearBtn = document.getElementById('clearFilterBtn');
+    if (activeTopicFilter) {
+      filterLabel.textContent = `Filtered: ${activeTopicFilter}`;
+      filterLabel.style.display = 'inline';
+      clearBtn.style.display = 'inline';
+    } else {
+      filterLabel.style.display = 'none';
+      clearBtn.style.display = 'none';
+    }
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = `
+        <tr><td colspan="10">
+          <div class="empty-state">
+            <div class="empty-icon">📋</div>
+            <p>${entries.length === 0 ? 'No entries yet. Add your first ticket review above.' : 'No entries match your search.'}</p>
+          </div>
+        </td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map(e => {
+      const s = Number(e.score) || 0;
+      const scoreClass = s <= 3 ? 'score-low' : s <= 7 ? 'score-mid' : 'score-high';
+      const scoreBadge = s ? `<span class="score-badge ${scoreClass}">${s}</span>` : '<span style="color:var(--text-secondary)">—</span>';
+      return `
+      <tr>
+        <td class="date-col">${new Date(e.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+        <td class="ticket-id">${escapeHtml(e.ticket)}</td>
+        <td>${escapeHtml(e.advisor)}</td>
+        <td>${escapeHtml(e.company)}</td>
+        <td>${escapeHtml(e.location)}</td>
+        <td>${e.topic ? `<span class="topic-tag">${escapeHtml(e.topic)}</span>` : ''}</td>
+        <td>${scoreBadge}</td>
+        <td>${escapeHtml(e.inquiry)}</td>
+        <td class="feedback-col">${escapeHtml(e.feedback)}</td>
+        <td class="actions-col">
+          <button class="btn btn-edit" onclick="editEntry('${e.id}')">Edit</button>
+          <button class="btn btn-danger" onclick="deleteEntry('${e.id}')">Delete</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  function exportCSV() {
+    if (entries.length === 0) {
+      showToast('No entries to export');
+      return;
+    }
+    const headers = ['Date', 'Zendesk Ticket', 'Advisor Name', 'Company', 'Location', 'Topic', 'Score', 'Inquiry', 'Feedback'];
+    const exportData = activeTopicFilter ? entries.filter(e => (e.topic || '').toLowerCase() === activeTopicFilter.toLowerCase()) : entries;
+    const csvContent = [
+      headers.join(','),
+      ...exportData.map(e => [
+        new Date(e.date).toLocaleDateString('en-US'),
+        `"${(e.ticket || '').replace(/"/g, '""')}"`,
+        `"${(e.advisor || '').replace(/"/g, '""')}"`,
+        `"${(e.company || '').replace(/"/g, '""')}"`,
+        `"${(e.location || '').replace(/"/g, '""')}"`,
+        `"${(e.topic || '').replace(/"/g, '""')}"`,
+        e.score || '',
+        `"${(e.inquiry || '').replace(/"/g, '""')}"`,
+        `"${(e.feedback || '').replace(/"/g, '""')}"`,
+      ].join(','))
+    ].join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `ticket-reviews-${new Date().toISOString().slice(0,10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    showToast('CSV exported');
+  }
+
+  function getTopicCounts() {
+    const counts = {};
+    entries.forEach(e => {
+      const t = (e.topic || '').trim();
+      if (t) counts[t] = (counts[t] || 0) + 1;
+    });
+    return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  }
+
+  function renderTrends() {
+    const grid = document.getElementById('trendsGrid');
+    const topics = getTopicCounts();
+    if (topics.length === 0) {
+      grid.innerHTML = '<span class="trends-empty">Topics will appear here as you add entries.</span>';
+      return;
+    }
+    grid.innerHTML = topics.map(([name, count]) => {
+      const isActive = activeTopicFilter && activeTopicFilter.toLowerCase() === name.toLowerCase();
+      return `<span class="trend-chip ${isActive ? 'active' : ''}" onclick="toggleTopicFilter('${escapeHtml(name)}')">${escapeHtml(name)} <span class="chip-count">${count}</span></span>`;
+    }).join('');
+  }
+
+  function toggleTopicFilter(topic) {
+    if (activeTopicFilter && activeTopicFilter.toLowerCase() === topic.toLowerCase()) {
+      activeTopicFilter = null;
+    } else {
+      activeTopicFilter = topic;
+    }
+    renderTable();
+    renderTrends();
+  }
+
+  function clearTopicFilter() {
+    activeTopicFilter = null;
+    renderTable();
+    renderTrends();
+  }
+
+  function updateTopicSuggestions() {
+    const datalist = document.getElementById('topicSuggestions');
+    const topics = [...new Set(entries.map(e => (e.topic || '').trim()).filter(Boolean))];
+    datalist.innerHTML = topics.map(t => `<option value="${escapeHtml(t)}">`).join('');
+  }
+
+  function setScore(val) {
+    document.getElementById('score').value = val;
+    document.querySelectorAll('.score-btn').forEach(btn => {
+      btn.classList.toggle('selected', parseInt(btn.dataset.val) === val);
+    });
+    const labels = { 1: 'Needs significant improvement', 2: 'Poor', 3: 'Below expectations', 4: 'Needs work', 5: 'Average', 6: 'Satisfactory', 7: 'Good', 8: 'Very good', 9: 'Excellent', 10: 'Outstanding' };
+    document.getElementById('scoreLabel').textContent = `${val}/10 — ${labels[val]}`;
+  }
+
+  function resetScore() {
+    document.getElementById('score').value = '';
+    document.querySelectorAll('.score-btn').forEach(btn => btn.classList.remove('selected'));
+    document.getElementById('scoreLabel').textContent = 'Select a score';
+  }
+
+  function updateAvgScore() {
+    const scored = entries.filter(e => e.score > 0);
+    const el = document.getElementById('avgScore');
+    const valEl = document.getElementById('avgScoreVal');
+    if (scored.length === 0) {
+      el.style.display = 'none';
+      return;
+    }
+    const avg = scored.reduce((sum, e) => sum + Number(e.score), 0) / scored.length;
+    valEl.textContent = avg.toFixed(1);
+    el.style.display = 'inline';
+  }
+
+  renderTable();
+  renderTrends();
+  updateTopicSuggestions();
+  updateAvgScore();
+  updateCount();
+</script>
+
+</body>
+</html>
